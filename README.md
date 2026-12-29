@@ -59,7 +59,8 @@ Tools: `log_meal`, `remaining`, `day_summary`, `week_summary`, `month_summary`,
 
 Corrections and quick logging: `update_log_entry` (amount or meal in place),
 `duplicate_log_entry`, `restore_log_entry` (undo a delete, 30 days),
-`copy_day`, `set_kitchen` / `list_kitchen` (foods kept on hand), and
+`copy_day`, `set_kitchen` / `list_kitchen` (foods kept on hand; the web app's
+Kitchen tab shows them on shelves beside a browsable store, `macro_engine/store.py`), and
 `save_recipe` / `list_recipes` / `update_recipe` / `delete_recipe` (a recipe is
 a food logged by serving).
 
@@ -113,6 +114,23 @@ minutes/session, and daily activity describes life outside workouts. Overall
 activity already includes exercise, so recording the schedule does not add
 exercise calories a second time. The optional long-term loss goal is an
 approximate aim, separate from the weekly loss rate and calorie targets.
+
+## Adding foods from the web
+
+Share a product page from Safari with the **Add to Kitchen** Shortcut, or paste
+its link into the Kitchen search box. The label opens for checking before
+anything is saved, and blanks are marked, never guessed. Many shops refuse
+pasted links; sharing works there because it reads the page already open on the
+phone. Pages with no nutrition fall back to Open Food Facts by barcode.
+
+```bash
+python3 scripts/build_kitchen_shortcut.py   # writes macro-engine-add-to-kitchen-mac.zip (git-ignored, no credentials)
+```
+
+Unzip it on a Mac and follow `START HERE.txt`. The Shortcut uses the same
+Authorization header as Sync Macro Engine and points at the installed app; pass
+`--origin` for another server. Signing and running it needs Apple devices and is
+not covered by the tests. `macro_engine/importer.py` reads the pages.
 
 ## Apple Health weigh-in sync
 

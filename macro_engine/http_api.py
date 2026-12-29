@@ -19,7 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import activity, barcode as _barcode_mod, coach, db, fit_meal as _fit_meal_mod, health_import, kitchen, resolve, tracker
+from . import activity, barcode as _barcode_mod, coach, db, fit_meal as _fit_meal_mod, health_import, importer, kitchen, resolve, store, tracker
 from . import meal_planner
 from .fit_meal import set_meals_per_day as _set_meals_per_day, get_meals_per_day as _get_meals_per_day
 
@@ -138,10 +138,10 @@ def _missing(data: dict, *keys: str) -> None:
         raise ValueError("missing " + ", ".join(missing))
 
 
-def _require_health_token(handler: BaseHTTPRequestHandler) -> None:
+def _require_health_token(handler: BaseHTTPRequestHandler, what: str = "Apple Health import") -> None:
     token = os.environ.get("MACRO_ENGINE_HEALTH_TOKEN", "")
     if not token:
-        raise ApiError(503, "Apple Health import is not configured")
+        raise ApiError(503, f"{what} is not configured")
     supplied = handler.headers.get("Authorization", "")
     if not hmac.compare_digest(supplied.encode(), ("Bearer " + token).encode()):
         raise ApiError(401, "invalid sync token")
@@ -193,6 +193,43 @@ def handle_request(handler: BaseHTTPRequestHandler, method: str) -> None:
             except activity.ConflictError as exc:
                 raise ApiError(409, str(exc))
         _send_json(handler, 200, result)
+        return
+
+    # A product page shared from the phone (same token as the Health sync). It
+    # only waits to be reviewed; the review screen does the saving.
+    if method == "POST" and path == "/api/import/page":
+        _require_health_token(handler, "Page import")
+        body = _read_body(handler, importer.MAX_PAGE)
+        _missing(body, "page")
+        key = importer.hold(importer.page_from_payload(body["page"]))
+        _send_json(handler, 200, {"review": f"#import={key}"})
+        return
+
+    if method == "GET" and len(parts) == 4 and parts[:3] == ["api", "import", "page"]:
+        page = importer.held(parts[3])
+        if page is None:
+            raise ApiError(404, "That page has expired. Share it again.")
+        with _connect() as con:
+            _send_json(handler, 200, importer.draft(con, page))
+        return
+
+    if method == "POST" and path == "/api/import/food":
+        body = _read_body(handler)
+        _missing(body, "keys")
+        with _connect() as con:
+            _send_json(handler, 200, importer.save(con, body))
+        return
+
+    if method == "POST" and path == "/api/import/link":
+        # This makes the server fetch a URL, so other websites may not ask for it.
+        if handler.headers.get("Sec-Fetch-Site") in ("cross-site", "same-site"):
+            raise ApiError(403, "links can only be imported from the app")
+        body = _read_body(handler)
+        if not isinstance(body.get("url"), str) or not body["url"].strip():
+            raise ValueError("url is required")
+        page = importer.fetch(body["url"])
+        with _connect() as con:
+            _send_json(handler, 200, importer.draft(con, page))
         return
 
     if method == "GET" and path == "/api/import/apple-health/activity/status":
@@ -385,6 +422,22 @@ def handle_request(handler: BaseHTTPRequestHandler, method: str) -> None:
     if method == "GET" and path == "/api/kitchen":
         with _connect() as con:
             _send_json(handler, 200, {"foods": kitchen.kitchen_list(con, _query_date(qs))})
+        return
+
+    # The Kitchen tab: the store's aisles, search over every food, and what's at home.
+    if method == "GET" and path == "/api/store":
+        with _connect() as con:
+            _send_json(handler, 200, store.shop(con))
+        return
+
+    if method == "GET" and path == "/api/store/search":
+        with _connect() as con:
+            _send_json(handler, 200, {"foods": store.search(con, (qs.get("q") or [""])[0])})
+        return
+
+    if method == "GET" and path == "/api/store/kitchen":
+        with _connect() as con:
+            _send_json(handler, 200, {"foods": store.stocked_kitchen(con, _query_date(qs))})
         return
 
     if (method == "POST" and len(parts) == 4 and parts[:2] == ["api", "foods"]

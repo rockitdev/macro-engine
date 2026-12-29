@@ -38,7 +38,7 @@ _TIMEOUT = 8  # seconds
 def _get(url: str) -> dict | None:
     req = urllib.request.Request(
         url,
-        headers={"User-Agent": "macro-engine/1 (barcode scanner; contact ryan.moore@verbinteractive.com)"},
+        headers={"User-Agent": "macro-engine/1 (personal barcode lookup)"},
     )
     try:
         with urllib.request.urlopen(req, timeout=_TIMEOUT) as resp:

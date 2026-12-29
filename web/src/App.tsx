@@ -6,6 +6,7 @@ import { CopyDaySheet } from "@/components/copy-day-sheet"
 import { DayView } from "@/components/day-view"
 import { FitMealDialog } from "@/components/fit-meal-dialog"
 import { FoodDialog } from "@/components/food-dialog"
+import { KitchenView } from "@/components/kitchen-view"
 import { MonthView } from "@/components/month-view"
 import { ProgressView } from "@/components/progress-view"
 import { RecipeSheet, type RecipeDraft } from "@/components/recipe-sheet"
@@ -16,7 +17,12 @@ import { formatLong, formatMonth, formatSpan, isoToday, shiftDate, shiftMonth } 
 import { defaultMeal, mealLabel, type Meal } from "@/lib/meals"
 import type { Day, Entry, Food, Month, Recipe, Week } from "@/types"
 
-type Range = "day" | "week" | "month" | "progress"
+type Range = "day" | "kitchen" | "week" | "month" | "progress"
+
+/** "#import=…": a product page the phone's Shortcut just shared. */
+const sharedKey = () => /^#import=([\w-]+)$/.exec(window.location.hash)?.[1] ?? null
+
+const RANGES: Range[] = ["day", "kitchen", "week", "month", "progress"]
 
 /** A short confirmation at the bottom of the screen, optionally undoable. */
 type Toast = { id: number; text: string; undo?: () => Promise<void> }
@@ -75,6 +81,7 @@ function ForkIcon() {
 
 const TABS = [
   { id: "day", label: "Day", icon: <><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></> },
+  { id: "kitchen", label: "Kitchen", icon: <><path d="M3 9.5 5 4h14l2 5.5"/><path d="M4.5 12v7a1.5 1.5 0 0 0 1.5 1.5h12a1.5 1.5 0 0 0 1.5-1.5v-7"/><path d="M3 9.5a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0"/></> },
   { id: "week", label: "Week", icon: <><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></> },
   { id: "month", label: "Month", icon: <><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></> },
   { id: "progress", label: "Progress", icon: <><path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="m19 9-5 5-4-4-3 3"/></> },
@@ -84,7 +91,8 @@ export default function App() {
   const today = isoToday()
   const [date, setDate] = useState(today)
   const [mode, setMode] = useState<Range>(() =>
-    (["day", "week", "month", "progress"] as const).find((r) => `#${r}` === window.location.hash) ?? "day")
+    sharedKey() ? "kitchen" : RANGES.find((r) => `#${r}` === window.location.hash) ?? "day")
+  const [shared, setShared] = useState(sharedKey)
   const [day, setDay] = useState<Day | null>(null)
   const [week, setWeek] = useState<Week | null>(null)
   const [month, setMonth] = useState<Month | null>(null)
@@ -101,6 +109,8 @@ export default function App() {
   const [listKey, setListKey] = useState(0)
   const [toast, setToast] = useState<Toast | null>(null)
   const toastTimer = useRef<number | undefined>(undefined)
+  // Bumped when a food made here goes into the kitchen, so its shelves refetch.
+  const [kitchenKey, setKitchenKey] = useState(0)
   const consumeSeed = useCallback(() => setSeed(null), [])
   // Bumped whenever the app returns to the foreground; views that fetch their own data key off it.
   const [resumeCount, setResumeCount] = useState(0)
@@ -111,6 +121,19 @@ export default function App() {
   useEffect(() => {
     window.history.replaceState(null, "", `#${mode}`)
   }, [mode])
+
+  // A page shared while the app is already open arrives as a hash change.
+  useEffect(() => {
+    const onHash = () => {
+      const key = sharedKey()
+      if (!key) return
+      setShared(key)
+      setMode("kitchen")
+      window.history.replaceState(null, "", "#kitchen")
+    }
+    window.addEventListener("hashchange", onHash)
+    return () => window.removeEventListener("hashchange", onHash)
+  }, [])
 
   // When a new food is created while in week/month mode, switch to day view to log it
   useEffect(() => {
@@ -187,7 +210,7 @@ export default function App() {
   const ready =
     mode === "day" ? day?.date === date
     : mode === "week" ? week?.focus === date
-    : mode === "progress" ? true
+    : mode === "progress" || mode === "kitchen" ? true
     : month?.focus === date
 
   const rangeLabel =
@@ -282,11 +305,11 @@ export default function App() {
     }
   }
 
-  function say(text: string, undo?: () => Promise<void>) {
+  const say = useCallback((text: string, undo?: () => Promise<void>) => {
     window.clearTimeout(toastTimer.current)
     setToast({ id: Date.now(), text, undo })
     toastTimer.current = window.setTimeout(() => setToast(null), TOAST_MS)
-  }
+  }, [])
 
   function dismissToast() {
     window.clearTimeout(toastTimer.current)
@@ -402,7 +425,7 @@ export default function App() {
 
           {/* Range nav */}
           <nav aria-label="Range" className="pill-nav range-nav" style={{ marginLeft: 12 }}>
-            {(["day", "week", "month", "progress"] as const).map((id) => (
+            {TABS.map(({ id, label }) => (
               <button
                 key={id}
                 type="button"
@@ -410,7 +433,7 @@ export default function App() {
                 aria-selected={mode === id}
                 onClick={() => setMode(id)}
               >
-                {id === "day" ? "Day" : id === "week" ? "Week" : id === "month" ? "Month" : "Progress"}
+                {label}
               </button>
             ))}
           </nav>
@@ -458,8 +481,8 @@ export default function App() {
       {/* ── Main ── */}
       <main className="app-main" style={{ maxWidth: 1120, margin: "0 auto", padding: "28px 24px 64px" }}>
 
-        {/* Date header */}
-        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+        {/* Date header (the kitchen is always now) */}
+        {mode !== "kitchen" && <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
             <button
               type="button"
@@ -502,7 +525,7 @@ export default function App() {
               </span>
             )}
           </div>
-        </div>
+        </div>}
 
         {error && (
           <p style={{ marginTop: 24, fontSize: 14, color: "var(--me-roast)" }} role="alert">{error}</p>
@@ -538,6 +561,18 @@ export default function App() {
             onWeekStart={saveWeekStart}
             onSelectDay={openDay}
             onDayComplete={markDayComplete}
+          />
+        )}
+
+        {/* ── Kitchen: what's at home, and the store to fill it from ── */}
+        {mode === "kitchen" && (
+          <KitchenView
+            refreshKey={`${resumeCount}-${kitchenKey}`}
+            shared={shared}
+            onSharedOpened={() => setShared(null)}
+            onSay={say}
+            onLogged={() => load(viewRef.current.date, viewRef.current.mode)}
+            onAddFood={(name) => { setFoodName(name); setFoodOpen(true) }}
           />
         )}
 
@@ -610,6 +645,18 @@ export default function App() {
         onOpenChange={setFoodOpen}
         initialName={foodName}
         onCreated={(foodId) => {
+          if (mode === "kitchen") {
+            // Made while stocking up, so it goes on a shelf rather than in the log.
+            void setKitchen(foodId, true)
+              .then((food) => {
+                setKitchenKey((n) => n + 1)
+                say(`Added ${food.name} to your kitchen`)
+              })
+              .catch((err: unknown) => {
+                setError(err instanceof ApiError ? err.message : "Saved the food, but could not add it to your kitchen")
+              })
+            return
+          }
           void getFood(foodId)
             .then((food) => setSeed(food))
             .catch((err: unknown) => {

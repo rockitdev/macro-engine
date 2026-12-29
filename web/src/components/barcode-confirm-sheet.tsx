@@ -11,7 +11,7 @@
 
 import { useState } from "react"
 
-import { addAlias, addFood, ApiError, logMeal, searchFoods } from "@/api"
+import { ApiError, foodIdForBarcode, logMeal } from "@/api"
 import { formatKcal } from "@/lib/format"
 import { type Meal } from "@/lib/meals"
 import type { BarcodeFood } from "@/types"
@@ -73,39 +73,8 @@ export function BarcodeConfirmSheet({ food, date, meal, onLogged, onFallback, on
     setBusy(true)
     setError(null)
     try {
-      // 1. Check if barcode is already aliased to avoid creating duplicate food rows.
-      //    searchFoods resolves exact aliases first; a matched_alias hit means this
-      //    barcode is already registered — reuse the existing food_id.
-      let foodId: number | null = null
-      const existing = await searchFoods(food.barcode)
-      if (existing.length > 0 && existing[0].matched_alias) {
-        foodId = existing[0].id
-      }
-
-      if (foodId == null) {
-        // No alias yet — create the food row and register the barcode as alias.
-        const created = await addFood({
-          name: food.name,
-          kcal: food.kcal ?? 0,
-          protein_g: food.protein_g ?? 0,
-          carb_g: food.carb_g ?? 0,
-          fat_g: food.fat_g ?? 0,
-          fiber_g: food.fiber_g,
-          brand: food.brand,
-          portion_label: food.portion_label,
-          portion_grams: food.portion_grams,
-          macros_are_per_portion: false, // macros are always per 100 g from OFF
-          alias: food.barcode,           // barcode → instant re-scan resolution
-        })
-        foodId = created.food_id
-
-        // Persist the alias so re-scans skip addFood entirely next time.
-        try {
-          await addAlias({ phrase: food.barcode, food_id: foodId })
-        } catch {
-          /* non-fatal: race-condition duplicate is fine */
-        }
-      }
+      // 1. Reuse the food this barcode already made, or create it.
+      const foodId = await foodIdForBarcode(food)
 
       // 2. Log the entry (foodId is always set by this point — either from the
       //    alias hit or from addFood above; addFood throws on failure so we can't

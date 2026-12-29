@@ -66,7 +66,7 @@ function Empty({ tab, meal }: { tab: Tab; meal: Meal }) {
     tab === "usual"
       ? `Nothing logged lately. What you eat at ${mealLabel(meal).toLowerCase()} will show up here for one-tap logging.`
       : tab === "kitchen"
-        ? "Your kitchen is empty. Open the menu on anything you've logged and choose Add to kitchen."
+        ? "Your kitchen is empty. Stock it from the Kitchen tab and it will be here to log in one tap."
         : "No recipes yet. Tap Select in the log below, pick the ingredients, then Save as recipe."
   return <p style={{ margin: 0, padding: "14px 0 4px", fontSize: 14, color: "var(--me-muted)", lineHeight: 1.45 }}>{text}</p>
 }

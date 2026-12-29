@@ -15,7 +15,7 @@
 
 import { useState } from "react"
 
-import { ApiError, lookupBarcode } from "@/api"
+import { ApiError, foodIdForBarcode, lookupBarcode } from "@/api"
 import { BarcodeConfirmSheet } from "@/components/barcode-confirm-sheet"
 import { BarcodeScanner } from "@/components/barcode-scanner"
 import {
@@ -31,6 +31,8 @@ type FlowState =
   | { kind: "scanning" }
   | { kind: "looking-up"; barcode: string }
   | { kind: "confirm"; food: BarcodeFood }
+  | { kind: "stocked"; name: string }
+  | { kind: "failed"; message: string }
   | { kind: "not-found"; barcode: string }
 
 interface Props {
@@ -39,9 +41,11 @@ interface Props {
   onLogged: () => void
   /** Drop user into manual search with this query. */
   onFallback: (query: string) => void
+  /** When given, a scan puts the product in the kitchen instead of logging it. */
+  onStock?: (foodId: number) => Promise<void>
 }
 
-export function BarcodeFlow({ date, meal, onLogged, onFallback }: Props) {
+export function BarcodeFlow({ date, meal, onLogged, onFallback, onStock }: Props) {
   const [flow, setFlow] = useState<FlowState>({ kind: "closed" })
 
   function open() {
@@ -56,6 +60,15 @@ export function BarcodeFlow({ date, meal, onLogged, onFallback }: Props) {
     setFlow({ kind: "looking-up", barcode })
     try {
       const food = await lookupBarcode(barcode)
+      if (onStock) {
+        try {
+          await onStock(await foodIdForBarcode(food))
+          setFlow({ kind: "stocked", name: food.name })
+        } catch (err) {
+          setFlow({ kind: "failed", message: err instanceof ApiError ? err.message : `Could not add ${food.name} to your kitchen` })
+        }
+        return
+      }
       setFlow({ kind: "confirm", food })
     } catch (err) {
       if (err instanceof ApiError && err.message === "product not found") {
@@ -84,6 +97,8 @@ export function BarcodeFlow({ date, meal, onLogged, onFallback }: Props) {
     flow.kind === "scanning" ? "Scan barcode"
     : flow.kind === "looking-up" ? "Looking up…"
     : flow.kind === "confirm" ? "Confirm & log"
+    : flow.kind === "stocked" ? "Added to your kitchen"
+    : flow.kind === "failed" ? "Not added"
     : flow.kind === "not-found" ? "Product not found"
     : "Scan barcode"
 
@@ -134,6 +149,20 @@ export function BarcodeFlow({ date, meal, onLogged, onFallback }: Props) {
               onFallback={handleFallback}
               onClose={close}
             />
+          )}
+
+          {(flow.kind === "stocked" || flow.kind === "failed") && (
+            <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+              <p style={{ margin: 0, fontSize: 16, fontWeight: 500 }} role="status">
+                {flow.kind === "stocked" ? flow.name : flow.message}
+              </p>
+              <div style={{ display: "flex", gap: 10 }}>
+                <button type="button" className="kt-btn" data-tone="primary" onClick={() => setFlow({ kind: "scanning" })}>
+                  Scan another
+                </button>
+                <button type="button" className="kt-btn" onClick={close}>Done</button>
+              </div>
+            </div>
           )}
 
           {flow.kind === "not-found" && (

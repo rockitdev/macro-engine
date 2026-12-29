@@ -1,4 +1,4 @@
-import type { ActivitySummary, BarcodeFood, CheckIn, Day, Entry, FitMacroBudget, FitMealResult, Food, MealResult, Month, NewFood, Pick, Plan, Profile, Progress, Recipe, RecipeResult, Targets, Week, Workout } from "./types"
+import type { ActivitySummary, BarcodeFood, CheckIn, Day, Entry, FitMacroBudget, FitMealResult, Food, ImportDraft, MealResult, Month, NewFood, Pick, Plan, Profile, Progress, Recipe, RecipeResult, ShelfFood, Shop, Targets, Week, Workout } from "./types"
 
 export class ApiError extends Error {}
 
@@ -174,6 +174,33 @@ export function setKitchen(foodId: number, inKitchen: boolean) {
   })
 }
 
+/** The Kitchen tab: what's at home, the store's aisles, and search over every food. */
+export function getShelves(date: string) {
+  return request<{ foods: ShelfFood[] }>(`/api/store/kitchen?date=${encodeURIComponent(date)}`)
+}
+
+export function getShop() {
+  return request<Shop>("/api/store")
+}
+
+export function searchShop(query: string, signal?: AbortSignal) {
+  return request<{ foods: ShelfFood[] }>(`/api/store/search?q=${encodeURIComponent(query)}`, { signal })
+}
+
+/** A page the phone's Shortcut shared. */
+export function getSharedPage(key: string) {
+  return request<ImportDraft>(`/api/import/page/${encodeURIComponent(key)}`)
+}
+
+export function readLink(url: string) {
+  return request<ImportDraft>("/api/import/link", { method: "POST", body: JSON.stringify({ url }) })
+}
+
+/** Save a checked draft and put it in the kitchen. */
+export function saveImport(body: (Omit<NewFood, "alias"> | { food_id: number }) & { keys: string[] }) {
+  return request<ShelfFood>("/api/import/food", { method: "POST", body: JSON.stringify(body) })
+}
+
 export function getRecipes(signal?: AbortSignal) {
   return request<{ recipes: Recipe[]; cookbooks_available?: boolean }>("/api/recipes", { signal })
 }
@@ -232,6 +259,27 @@ export function getChains() {
 
 export function lookupBarcode(code: string) {
   return request<BarcodeFood>(`/api/barcode/${encodeURIComponent(code)}`)
+}
+
+/** The food a scanned product is saved as, created on the first scan. The
+ *  barcode is kept as an alias, so scanning it again finds the same food. */
+export async function foodIdForBarcode(food: BarcodeFood) {
+  const [existing] = await searchFoods(food.barcode)
+  if (existing?.matched_alias) return existing.id
+  const created = await addFood({
+    name: food.name,
+    kcal: food.kcal ?? 0,
+    protein_g: food.protein_g ?? 0,
+    carb_g: food.carb_g ?? 0,
+    fat_g: food.fat_g ?? 0,
+    fiber_g: food.fiber_g,
+    brand: food.brand,
+    portion_label: food.portion_label,
+    portion_grams: food.portion_grams,
+    macros_are_per_portion: false, // Open Food Facts macros are always per 100 g
+    alias: food.barcode,
+  })
+  return created.food_id
 }
 
 export function fitMeal(body: {

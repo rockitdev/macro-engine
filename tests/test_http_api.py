@@ -107,6 +107,28 @@ class HttpApiTest(unittest.TestCase):
         self.assertEqual(progress["profile"]["strength_days_per_week"], 6)
         self.assertEqual(self.req("POST", "/api/profile", {"strength_days_per_week": 8})[0], 400)
 
+    def test_shared_page_needs_the_token_and_waits_for_review(self):
+        page = {"url": "https://shop.example/bar", "h1": "Test bar", "text":
+                "Nutrition Facts Serving Size 1 bar (60 g) Calories 200 Fat 8 g Carbohydrate 21 g Protein 21 g"}
+        path, headers = "/api/import/page", {"Authorization": "Bearer test-import-token"}
+        with patch.dict(os.environ, {"MACRO_ENGINE_HEALTH_TOKEN": "test-import-token"}):
+            self.assertEqual(self.req("POST", path, {"page": page})[0], 401)
+            self.assertEqual(self.req("POST", path, {"page": "not json"}, headers)[0], 400)
+            status, sent, _ = self.req("POST", path, {"page": json.dumps(page)}, headers)
+        self.assertEqual(status, 200)
+        key = sent["review"].removeprefix("#import=")
+        status, draft, _ = self.req("GET", f"{path}/{key}")
+        self.assertEqual((status, draft["name"], draft["kcal"], draft["missing"]), (200, "Test bar", 200, []))
+        self.assertEqual(self.req("GET", f"{path}/nope")[0], 404)
+        status, food, _ = self.req("POST", "/api/import/food", {**draft, "macros_are_per_portion": True})
+        self.assertEqual((status, food["in_kitchen"], food["usual"]["kcal"]), (200, 1, 200))
+        self.assertEqual(self.req("GET", f"{path}/{key}")[1]["existing"]["id"], food["id"])
+
+    def test_other_websites_cannot_ask_for_a_link(self):
+        body = {"url": "https://shop.example/bar"}
+        self.assertEqual(self.req("POST", "/api/import/link", body, {"Sec-Fetch-Site": "cross-site"})[0], 403)
+        self.assertEqual(self.req("POST", "/api/import/link", {"url": "http://127.0.0.1/"})[0], 400)
+
     def test_apple_health_import_auth_and_progress(self):
         path = "/api/import/apple-health"
         body = {"data": {"metrics": [{"name": "weight", "units": "kg", "data": [

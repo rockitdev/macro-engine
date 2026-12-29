@@ -477,6 +477,49 @@ export type Pick = Food & {
   last_date: string | null
 }
 
+/** A food standing on a shelf in the Kitchen tab. */
+export type ShelfFood = Omit<Food, "portions"> & {
+  /** The shopper's name: "Green beans", not "Beans, snap, green, raw". */
+  label: string
+  aisle: string
+  place: "fridge" | "freezer" | "counter" | "pantry"
+  usual: Usual
+  times: number
+}
+
+/** A product page read into a food, waiting to be checked. */
+export type ImportDraft = {
+  site: string
+  name: string
+  brand: string | null
+  store: string | null
+  barcode: string | null
+  /** What this product is remembered by: its barcode and its link. */
+  keys: string[]
+  source: "page" | "openfoodfacts" | null
+  kcal: number | null
+  protein_g: number | null
+  carb_g: number | null
+  fat_g: number | null
+  fiber_g: number | null
+  basis: "portion" | "100g" | null
+  portion_label: string | null
+  portion_grams: number | null
+  /** Saved before, by an earlier import or scan. */
+  existing: ShelfFood | null
+  /** A food of the same name and brand, probably this one. */
+  similar: ShelfFood | null
+}
+
+export type Aisle = { id: string; label: string; foods: ShelfFood[] }
+
+export type Shop = {
+  regulars: ShelfFood[]
+  aisles: Aisle[]
+  /** How many foods search covers. */
+  searchable: number
+}
+
 export type RecipeItem = Macros & {
   id: number
   food_id: number | null
